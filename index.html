@@ -164,11 +164,12 @@ const LV=10.5,H=3.0,SILL=0.9,HEAD=2.1,DOOR=2.1;
 const mobile=matchMedia('(pointer:coarse)').matches;
 
 // ---------- renderer & scene
-const renderer=new THREE.WebGLRenderer({antialias:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,mobile?1.5:2));
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+const PR_MAX=Math.min(devicePixelRatio,mobile?1.25:1.5),PR_MIN=mobile?.75:1;let PR=PR_MAX;
+renderer.setPixelRatio(PR);
 renderer.outputEncoding=THREE.sRGBEncoding;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=0.92;
-renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=mobile?THREE.PCFShadowMap:THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;
 $('#view').appendChild(renderer.domElement);
 const scene=new THREE.Scene();
 const sky=new THREE.Color('#c9d6df');scene.background=sky;scene.fog=new THREE.Fog(sky,220,520);
@@ -189,7 +190,7 @@ applyDrag();
 const hemi=new THREE.HemisphereLight('#ffffff','#c8b9a2',0.35);scene.add(hemi);
 const sun=new THREE.DirectionalLight('#fff1dc',1.55);
 sun.position.set(-38,60,46);sun.castShadow=true;
-sun.shadow.mapSize.set(mobile?2048:4096,mobile?2048:4096);
+sun.shadow.mapSize.set(mobile?2048:4096,mobile?2048:4096);sun.shadow.autoUpdate=false;
 Object.assign(sun.shadow.camera,{left:-62,right:62,top:44,bottom:-44,near:1,far:220});
 sun.shadow.bias=-0.0003;sun.shadow.normalBias=0.02;scene.add(sun);
 
@@ -266,12 +267,12 @@ const BOOK=['#7b2d26','#2e4a6b','#c49a3c','#3d6b4f','#8c5a3c','#d6cfc2','#5a3e6b
 // ---------- unit geometries for instancing
 const GEO={
   box:new THREE.BoxGeometry(1,1,1),
-  rbox:new THREE.RoundedBoxGeometry(1,1,1,3,0.16),
-  rsoft:new THREE.RoundedBoxGeometry(1,1,1,4,0.3),
-  cyl:new THREE.CylinderGeometry(.5,.5,1,24),
+  rbox:new THREE.RoundedBoxGeometry(1,1,1,mobile?1:2,0.16),
+  rsoft:new THREE.RoundedBoxGeometry(1,1,1,mobile?1:2,0.3),
+  cyl:new THREE.CylinderGeometry(.5,.5,1,16),
   cyl8:new THREE.CylinderGeometry(.5,.5,1,8),
   pot:new THREE.CylinderGeometry(.5,.36,1,20),
-  sph:new THREE.SphereGeometry(.5,18,12),
+  sph:new THREE.SphereGeometry(.5,12,8),
   ico:new THREE.IcosahedronGeometry(.5,1),
   cone:new THREE.ConeGeometry(.5,1,10),
   shield:new THREE.CylinderGeometry(1,1,1,40,1,true,-Math.PI/2,Math.PI),
@@ -631,7 +632,7 @@ function build(){
 
   // furniture (instanced)
   seed=11;const base=new THREE.Matrix4();
-  R.items.forEach((o,idx)=>{curItem=idx;if(o.t==='plight'){const L=new THREE.PointLight(o.c,o.i/5,10,2);L.position.set(o.x,o.y,o.z);world.add(L);return}const fn=F[o.t];if(!fn||o.ceil)return;base.makeRotationY(o.r).setPosition(o.x,o.base||0,o.z);fn(base,o)});curItem=-1;
+  R.items.forEach((o,idx)=>{curItem=idx;if(o.t==='plight'){if(mobile)return;const L=new THREE.PointLight(o.c,o.i/5,10,2);L.position.set(o.x,o.y,o.z);world.add(L);return}const fn=F[o.t];if(!fn||o.ceil)return;base.makeRotationY(o.r).setPosition(o.x,o.base||0,o.z);fn(base,o)});curItem=-1;
   flushBuckets(world);
   R.items.forEach(o=>{const fn=F[o.t];if(!fn||!o.ceil)return;base.makeRotationY(o.r).setPosition(o.x,0,o.z);fn(base,o)});
   flushBuckets(ceilings);
@@ -881,7 +882,7 @@ $('#reset-all').onclick=()=>{store={walls:{},floors:{},items:{}};save();WALL.geo
 function resize(){renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;if(typeof roomOffset==='function'&&roomSel!==null){dockPanel();frameRoom(true)}cam.updateProjectionMatrix()}
 addEventListener('resize',resize);resize();
 let last=performance.now();
-function tick(now){const dt=Math.min(.05,(now-last)/1000);last=now;
+function tick(now){const dt=Math.min(.05,(now-last)/1000);last=now;let moved=false,walking=false;
   if(fly){const t=Math.min(1,(now-fly.s)/900),k=t<.5?2*t*t:1-(-2*t+2)**2/2;cam.position.lerpVectors(fly.p0,fly.p1,k);controls.target.lerpVectors(fly.t0,fly.t1,k);if(t>=1)fly=null}
   if(mode==='walk'){const sp=(keys.shift?4:2)*dt,f=(keys.w||keys.arrowup||keys.padf?1:0)-(keys.s||keys.arrowdown||keys.padb?1:0),st=(keys.d?1:0)-(keys.a?1:0),turn=(keys.arrowleft||keys.padl||keys.q?1:0)-(keys.arrowright||keys.padr||keys.e?1:0);
     if(turn){yaw+=turn*1.6*dt;applyLook()}
@@ -891,10 +892,23 @@ function tick(now){const dt=Math.min(.05,(now-last)/1000);last=now;
     if(lx||ly){yaw-=lx*Math.abs(lx)*2.2*dt;pitch=Math.max(-1.1,Math.min(1.1,pitch-ly*Math.abs(ly)*1.5*dt));applyLook()}
     if(jf||js){const jsp=2.6*dt;cam.position.x+=(-Math.sin(yaw)*jf+Math.cos(yaw)*js)*jsp;cam.position.z+=(-Math.cos(yaw)*jf-Math.sin(yaw)*js)*jsp}
     if(f||st||jf||js)walkTo=null;
+    walking=!!(f||st||turn||jf||js||lx||ly||walkTo);
     if(walkTo){const dx=walkTo.x-cam.position.x,dz=walkTo.z-cam.position.z,d=Math.hypot(dx,dz);if(d<.15)walkTo=null;else{const k=Math.min(d,3*dt)/d;cam.position.x+=dx*k;cam.position.z+=dz*k}}cam.position.x+=(-Math.sin(yaw)*f+Math.cos(yaw)*st)*sp;cam.position.z+=(-Math.cos(yaw)*f-Math.sin(yaw)*st)*sp;cam.position.y=LV+1.6}
-  else controls.update();
+  else moved=controls.update();
   if(mMid){v.copy(mMid).project(cam);const o=$('#measure-out');o.style.left=(v.x*.5+.5)*innerWidth+'px';o.style.top=(-v.y*.5+.5)*innerHeight+'px'}
-  renderer.render(scene,cam);placeLabels();requestAnimationFrame(tick)}
+  const sig=[upper.visible,site.visible,ceilings.visible,roomSel,roomSel!==null&&typeof roomView!=='undefined'?roomView:0,storey.visible].join();
+  if(sig!==lastSig){lastSig=sig;renderer.shadowMap.needsUpdate=true;sun.shadow.needsUpdate=true;dirty=Math.max(dirty,2)}
+  const active=moved||fly||dirty>0||walking||mMid;
+  if(active||now-lastDraw>700){if(dirty>0)dirty--;renderer.render(scene,cam);placeLabels();lastDraw=now;
+    // adapt resolution to keep movement smooth
+    if(active){fN++;fT+=dt;if(fN>=24){const avg=fT/fN;fN=fT=0;
+      if(avg>.036&&PR>PR_MIN){PR=Math.max(PR_MIN,PR-.25);renderer.setPixelRatio(PR)}
+      else if(avg<.019&&PR<PR_MAX){PR=Math.min(PR_MAX,PR+.25);renderer.setPixelRatio(PR)}}}else{fN=fT=0}}
+  requestAnimationFrame(tick)}
+let dirty=4,lastSig='',lastDraw=0,fN=0,fT=0;
+const poke=()=>{dirty=Math.max(dirty,3)};
+['pointerdown','pointermove','pointerup','wheel','keydown','keyup','click','touchstart','touchmove','resize'].forEach(e=>addEventListener(e,poke,{capture:true,passive:true}));
+THREE.DefaultLoadingManager.onLoad=poke;THREE.DefaultLoadingManager.onProgress=poke;
 $('#howto').innerHTML=(mobile?['Drag with one finger to move around','Pinch to zoom, twist with two fingers to turn','Double-tap anywhere to zoom in there','Tap <b>Whole building</b> to lift off the floor above and see inside','Tap <b>Walk</b> to stand inside at eye level','Tap <b>Rooms</b> to see any room on its own from the top, front, side or in 3D','Tap <b>Paint</b>, then any wall, floor or piece of furniture to change its colour']:['Drag to move around, right-drag to turn','Scroll to zoom','Double-click anywhere to zoom in there','Click <b>Whole building</b> to lift off the floor above and see inside','Click <b>Walk</b> to stand inside at eye level','Click <b>Rooms</b> to see any room on its own from the top, front, side or in 3D','Click <b>Paint</b>, then any wall, floor or piece of furniture to change its colour']).map(t=>'<li>'+t+'</li>').join('');
 $('#t-labels').setAttribute('aria-pressed',showLabels);
 $('#go').onclick=()=>$('#welcome').remove();
